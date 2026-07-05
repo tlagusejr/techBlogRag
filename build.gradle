@@ -14,18 +14,48 @@ java {
     }
 }
 
+ext {
+    set('springAiVersion', '2.0.0')
+    set('romeVersion', '2.1.0')
+    set('jsoupVersion', '1.18.3')
+}
+
 repositories {
     mavenCentral()
 }
 
 dependencies {
+    // ---- Web ----
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    implementation 'org.springframework.boot:spring-boot-starter-validation'
+
+    // ---- Persistence (Postgres + JPA) ----
+    implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+    runtimeOnly 'org.postgresql:postgresql'
+
+    // ---- RSS / HTML ----
+    implementation "com.rometools:rome:${romeVersion}"
+    implementation "org.jsoup:jsoup:${jsoupVersion}"
+
+    // ---- Spring AI (LLM + Embedding + pgvector) ----
+    implementation 'org.springframework.ai:spring-ai-starter-model-openai'
+    implementation 'org.springframework.ai:spring-ai-starter-vector-store-pgvector'
+
+    // ---- Lombok ----
     compileOnly 'org.projectlombok:lombok'
     annotationProcessor 'org.projectlombok:lombok'
+
+    // ---- Test ----
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
     testCompileOnly 'org.projectlombok:lombok'
-    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
     testAnnotationProcessor 'org.projectlombok:lombok'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+dependencyManagement {
+    imports {
+        mavenBom "org.springframework.ai:spring-ai-bom:${springAiVersion}"
+    }
 }
 
 tasks.named('test') {

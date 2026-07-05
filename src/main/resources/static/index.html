@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tech Blog Feed</title>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Apple SD Gothic Neo', sans-serif;
+            max-width: 900px;
+            margin: 0 auto;
+            padding: 2rem 1rem;
+            color: #24292e;
+            background: #f6f8fa;
+        }
+        h1 {
+            margin: 0 0 1.5rem;
+            font-size: 1.75rem;
+            text-align: center;
+        }
+        h2 {
+            font-size: .8rem;
+            color: #586069;
+            margin: 2.5rem 0 1rem;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            font-weight: 600;
+        }
+
+        /* Search bar */
+        .search-form { margin-bottom: 1.5rem; }
+        .search-input {
+            width: 100%;
+            padding: 1rem 1.25rem;
+            font-size: 1rem;
+            border: 2px solid #d1d5da;
+            border-radius: 999px;
+            background: #fff;
+            outline: none;
+            transition: border-color .15s, box-shadow .15s;
+        }
+        .search-input:focus {
+            border-color: #0366d6;
+            box-shadow: 0 0 0 3px rgba(3, 102, 214, 0.15);
+        }
+
+        /* Answer card */
+        .answer {
+            background: #fff;
+            border: 1px solid #e1e4e8;
+            border-radius: 8px;
+            padding: 1.25rem 1.5rem;
+            margin-bottom: 1rem;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+        }
+        .answer.hidden { display: none; }
+        .answer-question {
+            font-size: .75rem;
+            color: #586069;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            margin-bottom: .5rem;
+            font-weight: 600;
+        }
+        .answer-body {
+            font-size: 1rem;
+            line-height: 1.6;
+            white-space: pre-wrap;
+        }
+        .answer-loading { color: #586069; font-style: italic; }
+        .answer-sources {
+            margin-top: 1rem;
+            padding-top: 1rem;
+            border-top: 1px solid #eaecef;
+            font-size: .85rem;
+        }
+        .answer-sources-title { color: #586069; margin-bottom: .5rem; }
+        .answer-sources a {
+            color: #0366d6;
+            text-decoration: none;
+            display: block;
+            padding: .25rem 0;
+        }
+        .answer-sources a:hover { text-decoration: underline; }
+
+        /* Feed list */
+        .article {
+            background: #fff;
+            padding: 1rem 1.25rem;
+            margin-bottom: .75rem;
+            border-radius: 6px;
+            border: 1px solid #e1e4e8;
+        }
+        .article a {
+            color: #0366d6;
+            text-decoration: none;
+            font-size: 1.05rem;
+            font-weight: 600;
+        }
+        .article a:hover { text-decoration: underline; }
+        .meta {
+            margin-top: .4rem;
+            font-size: .85rem;
+            color: #586069;
+        }
+        .source {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 12px;
+            background: #dbedff;
+            color: #0366d6;
+            font-size: .75rem;
+            font-weight: 600;
+            margin-right: .5rem;
+        }
+        .status { color: #586069; padding: 1rem; }
+    </style>
+</head>
+<body>
+    <h1>Tech Blog Feed</h1>
+
+    <form class="search-form" id="search-form">
+        <input
+            type="search"
+            class="search-input"
+            id="search-input"
+            placeholder="무엇이든 물어보세요 (예: 최근 카카오는 어떤 주제를 다뤘어?)"
+            autocomplete="off"
+        >
+    </form>
+
+    <div id="answer" class="answer hidden"></div>
+
+    <h2>최근 피드</h2>
+    <div id="app" class="status">Loading...</div>
+
+    <script>
+        const app = document.getElementById('app');
+        const answer = document.getElementById('answer');
+        const form = document.getElementById('search-form');
+        const input = document.getElementById('search-input');
+
+        loadArticles();
+
+        form.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const q = input.value.trim();
+            if (!q) return;
+            ask(q);
+        });
+
+        function loadArticles() {
+            fetch('/api/articles')
+                .then(res => res.ok ? res.json() : Promise.reject('HTTP ' + res.status))
+                .then(articles => {
+                    if (!articles.length) {
+                        app.textContent = '수집된 글이 없습니다.';
+                        return;
+                    }
+                    app.classList.remove('status');
+                    app.innerHTML = articles.map(renderArticle).join('');
+                })
+                .catch(err => {
+                    app.textContent = '불러오기 실패: ' + err;
+                });
+        }
+
+        function ask(q) {
+            answer.classList.remove('hidden');
+            answer.innerHTML = `
+                <div class="answer-question">${escapeHtml(q)}</div>
+                <div class="answer-body answer-loading">답변 생성 중...</div>
+            `;
+            fetch('/api/rag/ask?q=' + encodeURIComponent(q))
+                .then(res => res.ok ? res.json() : Promise.reject('HTTP ' + res.status))
+                .then(data => renderAnswer(q, data))
+                .catch(err => {
+                    answer.innerHTML = `
+                        <div class="answer-question">${escapeHtml(q)}</div>
+                        <div class="answer-body">오류: ${escapeHtml(String(err))}</div>
+                    `;
+                });
+        }
+
+        function renderAnswer(q, data) {
+            const sources = (data.sources || []).map(s => `
+                <a href="${safeUrl(s.url)}" target="_blank" rel="noopener noreferrer">
+                    [${escapeHtml(s.sourceId || '')}] ${escapeHtml(s.title || s.url || '')}
+                </a>
+            `).join('');
+            const sourcesBlock = sources
+                ? `<div class="answer-sources">
+                       <div class="answer-sources-title">참고 소스</div>
+                       ${sources}
+                   </div>`
+                : '';
+            answer.innerHTML = `
+                <div class="answer-question">${escapeHtml(q)}</div>
+                <div class="answer-body">${escapeHtml(data.answer || '')}</div>
+                ${sourcesBlock}
+            `;
+        }
+
+        function renderArticle(a) {
+            const title = escapeHtml(a.title || '(제목 없음)');
+            const url = safeUrl(a.url);
+            const source = escapeHtml(a.sourceId || '');
+            const author = a.author ? `by ${escapeHtml(a.author)} · ` : '';
+            const date = a.publishedAt
+                ? new Date(a.publishedAt).toLocaleString('ko-KR')
+                : '';
+            return `
+                <div class="article">
+                    <a href="${url}" target="_blank" rel="noopener noreferrer">${title}</a>
+                    <div class="meta">
+                        <span class="source">${source}</span>${author}${date}
+                    </div>
+                </div>
+            `;
+        }
+
+        function escapeHtml(s) {
+            const div = document.createElement('div');
+            div.textContent = s;
+            return div.innerHTML;
+        }
+
+        function safeUrl(u) {
+            return (u && /^https?:\/\//i.test(u)) ? escapeHtml(u) : '#';
+        }
+    </script>
+</body>
+</html>

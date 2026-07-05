@@ -1,6 +1,33 @@
 spring:
   application:
     name: techblog-rag
+  # 아직 미구현 계층 autoconfig 비활성화 (pgvector/OpenAI Embedding·Image·Audio·Moderation)
+  autoconfigure:
+    exclude:
+      - org.springframework.ai.vectorstore.pgvector.autoconfigure.PgVectorStoreAutoConfiguration
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiEmbeddingAutoConfiguration
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiImageAutoConfiguration
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiAudioSpeechAutoConfiguration
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiAudioTranscriptionAutoConfiguration
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiModerationAutoConfiguration
+  datasource:
+    url: jdbc:postgresql://localhost:5432/techblograg
+    username: techblograg
+    password: techblograg
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: true
+  ai:
+    openai:
+      api-key: ${SPRING_AI_OPENAI_API_KEY:sk-DUMMY-SET-YOUR-KEY}
+      chat:
+        options:
+          model: gpt-4o-mini
+          temperature: 0.3
 
 app:
   ingest:
