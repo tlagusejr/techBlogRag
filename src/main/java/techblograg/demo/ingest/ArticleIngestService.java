@@ -9,6 +9,7 @@ import techblograg.demo.domain.article.ArticleRepository;
 import techblograg.demo.domain.article.IncomingArticle;
 import techblograg.demo.domain.source.FeedSource;
 import techblograg.demo.ingest.rss.RssFeedReader;
+import techblograg.demo.ingest.scraper.ArticleScraper;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -23,36 +24,43 @@ import java.util.Optional;
 @RequiredArgsConstructor
 public class ArticleIngestService {
 
+    private static final long SCRAPE_DELAY_MS = 500;
+
     private final RssProperties rssProperties;
     private final RssFeedReader rssFeedReader;
+    private final ArticleScraper articleScraper;
     private final ArticleRepository articleRepository;
 
     public void ingestAll() {
-        int inserted = 0, updated = 0, unchanged = 0;
+        int inserted = 0, updated = 0, unchanged = 0, scraped = 0;
         for (FeedSource source : rssProperties.sources()) {
             try {
                 IngestCounts c = ingestOne(source);
                 inserted += c.inserted;
                 updated += c.updated;
                 unchanged += c.unchanged;
+                scraped += c.scraped;
             } catch (Exception e) {
                 log.warn("Ingest failed for {} ({})", source.name(), source.url(), e);
             }
         }
-        log.info("Ingest complete: inserted={}, updated={}, unchanged={}", inserted, updated, unchanged);
+        log.info("Ingest complete: inserted={}, updated={}, unchanged={}, scraped={}",
+                inserted, updated, unchanged, scraped);
     }
 
     private IngestCounts ingestOne(FeedSource source) {
         List<IncomingArticle> incoming = rssFeedReader.read(source);
         Instant now = Instant.now();
-        int ins = 0, upd = 0, unc = 0;
+        int ins = 0, upd = 0, unc = 0, scr = 0;
 
         for (IncomingArticle in : incoming) {
-            String hash = contentHash(in.title(), in.content());
             Optional<ArticleEntity> existingOpt =
                     articleRepository.findBySourceIdAndExternalId(source.id(), in.externalId());
 
             if (existingOpt.isEmpty()) {
+                String content = scrapeWithDelay(in.url(), source.id());
+                if (content != null) scr++;
+                String hash = contentHash(in.title(), content);
                 Instant lastModified = in.updatedAt() != null
                         ? in.updatedAt()
                         : (in.publishedAt() != null ? in.publishedAt() : now);
@@ -62,7 +70,7 @@ public class ArticleIngestService {
                         .url(in.url())
                         .title(in.title())
                         .author(in.author())
-                        .content(in.content())
+                        .content(content)
                         .contentHash(hash)
                         .publishedAt(in.publishedAt())
                         .firstSeenAt(now)
@@ -72,15 +80,25 @@ public class ArticleIngestService {
                 ins++;
             } else {
                 ArticleEntity existing = existingOpt.get();
+
+                // Backfill content if missing (one-time migration effect on first run after scraper added)
+                if (existing.getContent() == null) {
+                    String scraped = scrapeWithDelay(existing.getUrl(), source.id());
+                    if (scraped != null) {
+                        existing.setContent(scraped);
+                        scr++;
+                    }
+                }
+
+                String newHash = contentHash(in.title(), existing.getContent());
                 boolean atomUpdated = in.updatedAt() != null
                         && in.updatedAt().isAfter(existing.getLastModifiedAt());
-                boolean hashChanged = !hash.equals(existing.getContentHash());
+                boolean hashChanged = !newHash.equals(existing.getContentHash());
 
                 if (atomUpdated || hashChanged) {
                     existing.setTitle(in.title());
                     existing.setAuthor(in.author());
-                    existing.setContent(in.content());
-                    existing.setContentHash(hash);
+                    existing.setContentHash(newHash);
                     existing.setLastModifiedAt(
                             in.updatedAt() != null ? in.updatedAt() : now);
                     existing.setFetchedAt(now);
@@ -92,7 +110,17 @@ public class ArticleIngestService {
                 articleRepository.save(existing);
             }
         }
-        return new IngestCounts(ins, upd, unc);
+        return new IngestCounts(ins, upd, unc, scr);
+    }
+
+    private String scrapeWithDelay(String url, String sourceId) {
+        String content = articleScraper.extractContent(url, sourceId);
+        try {
+            Thread.sleep(SCRAPE_DELAY_MS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        return content;
     }
 
     private String contentHash(String title, String content) {
@@ -106,6 +134,6 @@ public class ArticleIngestService {
         }
     }
 
-    private record IngestCounts(int inserted, int updated, int unchanged) {
+    private record IngestCounts(int inserted, int updated, int unchanged, int scraped) {
     }
 }

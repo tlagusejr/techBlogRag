@@ -63,14 +63,12 @@ public class AskService {
         return new AskResponse(answer, extractCitedSources(answer, context));
     }
 
+    private static final int EXCERPT_CHARS = 300;
+
     private String buildSystemPrompt(List<Article> context) {
         String articleList = IntStream.range(0, context.size())
-                .mapToObj(i -> {
-                    Article a = context.get(i);
-                    return "#%d [%s] %s — %s".formatted(
-                            i + 1, a.sourceId(), a.title(), a.url());
-                })
-                .collect(Collectors.joining("\n"));
+                .mapToObj(i -> formatArticle(i + 1, context.get(i)))
+                .collect(Collectors.joining("\n\n"));
 
         return """
                 당신은 국내 개발자 기술 블로그 큐레이션 어시스턴트입니다.
@@ -84,6 +82,15 @@ public class AskService {
                 === 최근 글 목록 ===
                 %s
                 """.formatted(articleList);
+    }
+
+    private String formatArticle(int index, Article a) {
+        String header = "#%d [%s] %s — %s".formatted(index, a.sourceId(), a.title(), a.url());
+        if (a.content() == null || a.content().isBlank()) return header;
+        String excerpt = a.content().length() > EXCERPT_CHARS
+                ? a.content().substring(0, EXCERPT_CHARS) + "…"
+                : a.content();
+        return header + "\n   요약: " + excerpt;
     }
 
     private List<AskResponse.SourceRef> extractCitedSources(String answer, List<Article> context) {
