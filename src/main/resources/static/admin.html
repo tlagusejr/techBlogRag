@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="ko">
+<head>
+    <meta charset="utf-8">
+    <title>techBlogRag Admin</title>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+               max-width: 800px; margin: 2rem auto; padding: 0 1rem; color: #222; }
+        h1 { border-bottom: 2px solid #333; padding-bottom: .5rem; }
+        section { margin: 2rem 0; }
+        button { padding: .6rem 1.2rem; font-size: 1rem; cursor: pointer;
+                 background: #2563eb; color: white; border: none; border-radius: 4px; }
+        button:disabled { background: #9ca3af; cursor: not-allowed; }
+        .status { display: inline-block; padding: .2rem .6rem; border-radius: 4px;
+                  font-size: .9rem; font-weight: 600; }
+        .status.running { background: #fef3c7; color: #92400e; }
+        .status.idle    { background: #d1fae5; color: #065f46; }
+        table { border-collapse: collapse; width: 100%; margin-top: .5rem; }
+        th, td { text-align: left; padding: .5rem .75rem; border-bottom: 1px solid #e5e7eb; }
+        th { background: #f3f4f6; font-size: .85rem; text-transform: uppercase; }
+        .log { background: #1e293b; color: #e2e8f0; padding: 1rem; border-radius: 4px;
+               font-family: ui-monospace, monospace; font-size: .85rem;
+               white-space: pre-wrap; max-height: 300px; overflow-y: auto; }
+    </style>
+</head>
+<body>
+<h1>techBlogRag Admin</h1>
+
+<section>
+    <h2>수집 배치</h2>
+    <p>상태: <span id="status" class="status idle">idle</span></p>
+    <button id="run">지금 수집 실행</button>
+</section>
+
+<section>
+    <h2>피드 소스</h2>
+    <table id="sources">
+        <thead><tr><th>ID</th><th>이름</th><th>URL</th><th>Enabled</th></tr></thead>
+        <tbody></tbody>
+    </table>
+</section>
+
+<section>
+    <h2>로그</h2>
+    <div id="log" class="log"></div>
+</section>
+
+<script>
+    const statusEl = document.getElementById('status');
+    const runBtn = document.getElementById('run');
+    const sourcesBody = document.querySelector('#sources tbody');
+    const logEl = document.getElementById('log');
+
+    function log(msg) {
+        const ts = new Date().toLocaleTimeString();
+        logEl.textContent += `[${ts}] ${msg}\n`;
+        logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    async function refreshStatus() {
+        try {
+            const res = await fetch('/api/admin/status');
+            const { running } = await res.json();
+            statusEl.textContent = running ? 'running' : 'idle';
+            statusEl.className = 'status ' + (running ? 'running' : 'idle');
+            runBtn.disabled = running;
+        } catch (e) {
+            log('status 조회 실패: ' + e);
+        }
+    }
+
+    async function loadSources() {
+        try {
+            const res = await fetch('/api/admin/sources');
+            const sources = await res.json();
+            sourcesBody.innerHTML = sources.map(s => `
+                <tr>
+                    <td>${s.id}</td>
+                    <td>${s.name}</td>
+                    <td><a href="${s.url}" target="_blank" rel="noopener">${s.url}</a></td>
+                    <td>${s.enabled ? '✓' : '✗'}</td>
+                </tr>`).join('');
+        } catch (e) {
+            log('sources 조회 실패: ' + e);
+        }
+    }
+
+    runBtn.addEventListener('click', async () => {
+        runBtn.disabled = true;
+        try {
+            const res = await fetch('/api/admin/ingest', { method: 'POST' });
+            const data = await res.json();
+            log('trigger: ' + data.status);
+            refreshStatus();
+        } catch (e) {
+            log('trigger 실패: ' + e);
+            runBtn.disabled = false;
+        }
+    });
+
+    loadSources();
+    refreshStatus();
+    setInterval(refreshStatus, 3000);
+</script>
+</body>
+</html>

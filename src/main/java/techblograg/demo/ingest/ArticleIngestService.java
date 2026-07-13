@@ -3,11 +3,12 @@ package techblograg.demo.ingest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import techblograg.demo.config.RssProperties;
 import techblograg.demo.domain.article.ArticleEntity;
 import techblograg.demo.domain.article.ArticleRepository;
 import techblograg.demo.domain.article.IncomingArticle;
 import techblograg.demo.domain.source.FeedSource;
+import techblograg.demo.domain.source.FeedSourceEntity;
+import techblograg.demo.domain.source.FeedSourceRepository;
 import techblograg.demo.ingest.rss.RssFeedReader;
 import techblograg.demo.ingest.scraper.ArticleScraper;
 
@@ -18,6 +19,7 @@ import java.time.Instant;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @Slf4j
 @Service
@@ -26,26 +28,43 @@ public class ArticleIngestService {
 
     private static final long SCRAPE_DELAY_MS = 500;
 
-    private final RssProperties rssProperties;
+    private final FeedSourceRepository feedSourceRepository;
     private final RssFeedReader rssFeedReader;
     private final ArticleScraper articleScraper;
     private final ArticleRepository articleRepository;
 
-    public void ingestAll() {
-        int inserted = 0, updated = 0, unchanged = 0, scraped = 0;
-        for (FeedSource source : rssProperties.sources()) {
-            try {
-                IngestCounts c = ingestOne(source);
-                inserted += c.inserted;
-                updated += c.updated;
-                unchanged += c.unchanged;
-                scraped += c.scraped;
-            } catch (Exception e) {
-                log.warn("Ingest failed for {} ({})", source.name(), source.url(), e);
-            }
+    private final AtomicBoolean running = new AtomicBoolean(false);
+
+    public boolean isRunning() {
+        return running.get();
+    }
+
+    public boolean ingestAll() {
+        if (!running.compareAndSet(false, true)) {
+            log.info("Ingest already in progress — skipping trigger");
+            return false;
         }
-        log.info("Ingest complete: inserted={}, updated={}, unchanged={}, scraped={}",
-                inserted, updated, unchanged, scraped);
+        try {
+            int inserted = 0, updated = 0, unchanged = 0, scraped = 0;
+            List<FeedSourceEntity> sources = feedSourceRepository.findAllByEnabledTrue();
+            for (FeedSourceEntity entity : sources) {
+                FeedSource source = entity.toDomain();
+                try {
+                    IngestCounts c = ingestOne(source);
+                    inserted += c.inserted;
+                    updated += c.updated;
+                    unchanged += c.unchanged;
+                    scraped += c.scraped;
+                } catch (Exception e) {
+                    log.warn("Ingest failed for {} ({})", source.name(), source.url(), e);
+                }
+            }
+            log.info("Ingest complete: inserted={}, updated={}, unchanged={}, scraped={}",
+                    inserted, updated, unchanged, scraped);
+            return true;
+        } finally {
+            running.set(false);
+        }
     }
 
     private IngestCounts ingestOne(FeedSource source) {
