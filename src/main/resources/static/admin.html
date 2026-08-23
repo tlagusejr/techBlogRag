@@ -33,6 +33,12 @@
 </section>
 
 <section>
+    <h2>벡터 색인</h2>
+    <p>저장된 청크: <strong id="chunks">-</strong></p>
+    <button id="reindex">본문 색인 실행</button>
+</section>
+
+<section>
     <h2>피드 소스</h2>
     <table id="sources">
         <thead><tr><th>ID</th><th>이름</th><th>URL</th><th>Enabled</th></tr></thead>
@@ -48,6 +54,8 @@
 <script>
     const statusEl = document.getElementById('status');
     const runBtn = document.getElementById('run');
+    const reindexBtn = document.getElementById('reindex');
+    const chunksEl = document.getElementById('chunks');
     const sourcesBody = document.querySelector('#sources tbody');
     const logEl = document.getElementById('log');
 
@@ -60,10 +68,13 @@
     async function refreshStatus() {
         try {
             const res = await fetch('/api/admin/status');
-            const { running } = await res.json();
-            statusEl.textContent = running ? 'running' : 'idle';
+            const { running, ingesting, indexing, chunks } = await res.json();
+            const label = ingesting ? 'ingesting' : (indexing ? 'indexing' : 'idle');
+            statusEl.textContent = label;
             statusEl.className = 'status ' + (running ? 'running' : 'idle');
             runBtn.disabled = running;
+            reindexBtn.disabled = running;
+            chunksEl.textContent = chunks;
         } catch (e) {
             log('status 조회 실패: ' + e);
         }
@@ -84,6 +95,19 @@
             log('sources 조회 실패: ' + e);
         }
     }
+
+    reindexBtn.addEventListener('click', async () => {
+        reindexBtn.disabled = true;
+        try {
+            const res = await fetch('/api/admin/reindex', { method: 'POST' });
+            const data = await res.json();
+            log('reindex: ' + data.status);
+            refreshStatus();
+        } catch (e) {
+            log('reindex 실패: ' + e);
+            reindexBtn.disabled = false;
+        }
+    });
 
     runBtn.addEventListener('click', async () => {
         runBtn.disabled = true;
