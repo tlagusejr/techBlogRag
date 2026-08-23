@@ -1,6 +1,9 @@
 spring:
   application:
     name: techblog-rag
+  # 로컬 비밀값(OpenAI 키 등). 파일이 없어도 부팅됨(optional), jar에 포함되지 않음
+  config:
+    import: "optional:file:./config/application-local.yaml"
   # 아직 미구현 계층 autoconfig 비활성화 (pgvector/OpenAI Embedding·Image·Audio·Moderation)
   autoconfigure:
     exclude:

@@ -1,6 +1,7 @@
 package techblograg.demo.ingest.scraper;
 
 import lombok.extern.slf4j.Slf4j;
+import org.jsoup.Connection;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
@@ -13,6 +14,7 @@ import java.util.Map;
 @Component
 public class JsoupArticleScraper implements ArticleScraper {
 
+    private static final int HTTP_OK = 200;
     private static final int TIMEOUT_MS = 8_000;
     private static final int MAX_CONTENT_CHARS = 50_000;
     private static final String USER_AGENT =
@@ -31,12 +33,20 @@ public class JsoupArticleScraper implements ArticleScraper {
     @Override
     public String extractContent(String url, String sourceId) {
         try {
-            Document doc = Jsoup.connect(url)
+            Connection conn = Jsoup.connect(url)
                     .userAgent(USER_AGENT)
                     .timeout(TIMEOUT_MS)
                     .followRedirects(true)
-                    .ignoreHttpErrors(true)
-                    .get();
+                    .ignoreHttpErrors(true);
+            Document doc = conn.get();
+
+            // ignoreHttpErrors(true) 이므로 4xx/5xx도 파싱된다.
+            // 상태 코드를 확인하지 않으면 에러 페이지 본문이 기사 내용으로 저장된다.
+            int status = conn.response().statusCode();
+            if (status != HTTP_OK) {
+                log.warn("Scrape skipped for {} ({}): HTTP {}", url, sourceId, status);
+                return null;
+            }
 
             Element el = firstMatch(doc, SITE_SELECTORS.getOrDefault(sourceId, List.of()));
             if (el == null) el = firstMatch(doc, FALLBACK_SELECTORS);
