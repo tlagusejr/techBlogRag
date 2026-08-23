@@ -35,6 +35,9 @@ public class ArticleIngestService {
     private static final long BACKOFF_BASE_HOURS = 1;
     private static final long BACKOFF_MAX_HOURS = 24;
 
+    /** 이보다 짧은 피드 본문은 요약이라 보고 쓰지 않는다. */
+    private static final int MIN_FEED_CONTENT_CHARS = 200;
+
     private final FeedSourceRepository feedSourceRepository;
     private final RssFeedReader rssFeedReader;
     private final ArticleScraper articleScraper;
@@ -84,12 +87,30 @@ public class ArticleIngestService {
         int ins = 0, upd = 0, unc = 0, scr = 0, fail = 0, def = 0;
 
         for (IncomingArticle in : incoming) {
+            try {
+                IngestCounts c = ingestArticle(source, in, now);
+                ins += c.inserted(); upd += c.updated(); unc += c.unchanged();
+                scr += c.scraped(); fail += c.scrapeFailed(); def += c.scrapeDeferred();
+            } catch (Exception e) {
+                // 한 건이 실패해도 나머지는 계속 수집한다.
+                // 예전에는 이 예외가 소스 전체를 중단시켜, 글 하나 때문에 78건을 통째로 잃었다.
+                log.warn("Skipping article {} ({}): {}", in.url(), source.id(), e.getMessage());
+            }
+        }
+        return new IngestCounts(ins, upd, unc, scr, fail, def);
+    }
+
+    private IngestCounts ingestArticle(FeedSource source, IncomingArticle in, Instant now) {
+        int ins = 0, upd = 0, unc = 0, scr = 0, fail = 0, def = 0;
+        {
             Optional<ArticleEntity> existingOpt =
                     articleRepository.findBySourceIdAndExternalId(source.id(), in.externalId());
 
             if (existingOpt.isEmpty()) {
-                String content = scrapeWithDelay(in.url(), source.id());
-                if (content != null) scr++; else fail++;
+                String scraped = scrapeWithDelay(in.url(), source.id());
+                if (scraped != null) scr++; else fail++;
+                // 스크랩이 안 되면 피드가 실어 보낸 본문이라도 쓴다.
+                String content = scraped != null ? scraped : feedFallback(in);
                 String hash = contentHash(in.title(), content);
                 Instant lastModified = in.updatedAt() != null
                         ? in.updatedAt()
@@ -129,6 +150,12 @@ public class ArticleIngestService {
                     }
                 } else if (existing.getContent() == null) {
                     def++;
+                }
+
+                // 스크랩이 계속 실패해도 피드 본문이 있으면 채워 넣는다.
+                if (existing.getContent() == null) {
+                    String feed = feedFallback(in);
+                    if (feed != null) existing.setContent(feed);
                 }
 
                 String newHash = contentHash(in.title(), existing.getContent());
@@ -178,6 +205,15 @@ public class ArticleIngestService {
     private Duration backoff(int attempts) {
         long hours = Math.min(BACKOFF_BASE_HOURS << (attempts - 1), BACKOFF_MAX_HOURS);
         return Duration.ofHours(hours);
+    }
+
+    /**
+     * 피드가 실어 보낸 본문. 너무 짧으면(요약·티저) 컨텍스트로 쓸모가 없고
+     * 오히려 검색 노이즈가 되므로 버린다.
+     */
+    private String feedFallback(IncomingArticle in) {
+        String feed = in.content();
+        return (feed != null && feed.length() >= MIN_FEED_CONTENT_CHARS) ? feed : null;
     }
 
     private String scrapeWithDelay(String url, String sourceId) {
