@@ -58,6 +58,16 @@ dependencyManagement {
     }
 }
 
+// Java 24+(JEP 472)의 JNI 제한 경고 억제.
+// spring-ai-starter-model-openai -> spring-boot-starter-webclient -> reactor-netty 경로로
+// 딸려온 Netty가 System.loadLibrary 를 호출하면서 발생한다.
+def nativeAccessArg = '--enable-native-access=ALL-UNNAMED'
+
+tasks.named('bootRun') {
+    jvmArgs nativeAccessArg
+}
+
 tasks.named('test') {
     useJUnitPlatform()
+    jvmArgs nativeAccessArg
 }
