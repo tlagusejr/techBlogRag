@@ -36,6 +36,13 @@ app:
   ingest:
     cron: "0 */30 * * * *"   # 30분마다
   rss:
+    # 제외한 소스 (다시 추가하기 전에 확인할 것)
+    #  - banksalad: 페이지가 클라이언트 사이드 렌더링이고 피드에는 300자 요약뿐이라
+    #               본문 확보 경로가 없음. 78건 전부 content=null 이었다.
+    #  - ridi:      Java에서만 403(TLS 지문 탐지 추정). curl은 어떤 헤더 조합으로도 200.
+    #  - kakaopay:  피드는 유효하지만 <item>이 0개.
+    #  - kurly:     403으로 봇 차단.
+    #  - socar:     피드 URL 없음(404).
     sources:
       - id: kakao
         name: Kakao Tech
@@ -49,3 +56,18 @@ app:
       - id: toss
         name: Toss Tech
         url: https://toss.tech/rss.xml
+      - id: line
+        name: LY Corporation
+        url: https://techblog.lycorp.co.jp/ko/feed/index.xml
+      - id: devsisters
+        name: 데브시스터즈
+        url: https://tech.devsisters.com/rss.xml
+      - id: daangn
+        name: 당근
+        url: https://medium.com/feed/daangn
+      - id: hyperconnect
+        name: 하이퍼커넥트
+        url: https://hyperconnect.github.io/feed.xml
+      - id: coupang
+        name: 쿠팡
+        url: https://medium.com/feed/coupang-engineering
