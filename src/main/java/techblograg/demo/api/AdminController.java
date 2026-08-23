@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.RestController;
 import techblograg.demo.domain.source.FeedSourceRepository;
 import techblograg.demo.ingest.ArticleIndexer;
 import techblograg.demo.ingest.ArticleIngestService;
+import techblograg.demo.ingest.IngestPipeline;
 import techblograg.demo.vectorstore.ChunkStore;
 
 import java.util.List;
@@ -23,14 +24,16 @@ public class AdminController {
     private final ArticleIngestService ingestService;
     private final FeedSourceRepository feedSourceRepository;
     private final ArticleIndexer articleIndexer;
+    private final IngestPipeline pipeline;
     private final ChunkStore chunkStore;
 
+    /** 수집 후 색인까지 이어서 실행한다 — 수집만 하면 새 글이 검색되지 않는다. */
     @PostMapping("/ingest")
     public Map<String, Object> triggerIngest() {
-        if (ingestService.isRunning()) {
+        if (pipeline.isRunning()) {
             return Map.of("status", "already_running");
         }
-        Thread t = new Thread(ingestService::ingestAll, "admin-ingest");
+        Thread t = new Thread(pipeline::run, "admin-ingest");
         t.setDaemon(true);
         t.start();
         return Map.of("status", "started");

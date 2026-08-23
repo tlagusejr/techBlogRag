@@ -40,8 +40,14 @@ public class ArticleIndexer {
             return new IndexResult(false, 0, 0, 0);
         }
         try {
+            List<ArticleEntity> targets = articleRepository.findNeedingIndex();
+            if (targets.isEmpty()) {
+                log.debug("Nothing to index");
+                return new IndexResult(true, 0, 0, 0);
+            }
+
             int indexed = 0, skipped = 0, chunks = 0;
-            for (ArticleEntity article : articleRepository.findAll()) {
+            for (ArticleEntity article : targets) {
                 try {
                     int n = index(article);
                     if (n > 0) {

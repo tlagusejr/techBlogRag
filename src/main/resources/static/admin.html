@@ -15,6 +15,7 @@
                   font-size: .9rem; font-weight: 600; }
         .status.running { background: #fef3c7; color: #92400e; }
         .status.idle    { background: #d1fae5; color: #065f46; }
+        .hint { color: #6b7280; font-size: .85rem; margin: .4rem 0 0; }
         table { border-collapse: collapse; width: 100%; margin-top: .5rem; }
         th, td { text-align: left; padding: .5rem .75rem; border-bottom: 1px solid #e5e7eb; }
         th { background: #f3f4f6; font-size: .85rem; text-transform: uppercase; }
@@ -29,13 +30,15 @@
 <section>
     <h2>수집 배치</h2>
     <p>상태: <span id="status" class="status idle">idle</span></p>
-    <button id="run">지금 수집 실행</button>
+    <button id="run">지금 수집 + 색인 실행</button>
+    <p class="hint">30분마다 자동 실행됩니다. 수집이 끝나면 색인이 이어서 돌아갑니다.</p>
 </section>
 
 <section>
     <h2>벡터 색인</h2>
     <p>저장된 청크: <strong id="chunks">-</strong></p>
-    <button id="reindex">본문 색인 실행</button>
+    <button id="reindex">색인만 실행</button>
+    <p class="hint">본문이 바뀐 글만 다시 임베딩합니다.</p>
 </section>
 
 <section>

@@ -6,24 +6,24 @@ import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-import techblograg.demo.ingest.ArticleIngestService;
+import techblograg.demo.ingest.IngestPipeline;
 
 @Component
 @RequiredArgsConstructor
 public class IngestScheduler {
 
-    private final ArticleIngestService ingestService;
+    private final IngestPipeline pipeline;
 
     // @PostConstruct로 동기 실행하면 스크래핑이 끝날 때까지 앱 부팅이 멈춘다.
     // 준비 완료 후 별도 스레드에서 돌린다.
     @Async
     @EventListener(ApplicationReadyEvent.class)
     public void onStartup() {
-        ingestService.ingestAll();
+        pipeline.run();
     }
 
     @Scheduled(cron = "${app.ingest.cron}")
     public void scheduled() {
-        ingestService.ingestAll();
+        pipeline.run();
     }
 }

@@ -37,6 +37,17 @@ public class AskService {
 
     private static final Pattern CITATION_PATTERN = Pattern.compile("\\[\\[(\\d+)]]");
 
+    /** 검색 결과가 없을 때 쓰는 프롬프트. 일반 AI 어시스턴트로서 그냥 답한다. */
+    private static final String CHAT_PROMPT = """
+            당신은 국내 개발자 기술 블로그를 모아 보여주는 서비스의 어시스턴트입니다.
+            사용자와 자연스럽게 대화하고, 질문에는 아는 만큼 도움이 되게 답하세요.
+
+            규칙:
+            - 한국어로 간결하게 답하세요.
+            - 확실하지 않은 것은 단정하지 말고 모른다고 하세요.
+            - 인용할 출처가 없으므로 [[번호]] 표기는 쓰지 마세요.
+            """;
+
     private final Retriever retriever;
     private final ChatClient chatClient;
 
@@ -45,21 +56,34 @@ public class AskService {
                 .filter(c -> c.similarity() >= SIMILARITY_THRESHOLD)
                 .toList();
 
-        // 근거가 없으면 LLM을 아예 호출하지 않는다.
-        // 프롬프트로 "모르면 모른다고 해"라고 지시하는 것보다 확실하고, 비용도 아낀다.
+        // 검색 결과가 없으면 일반 대화로 넘어간다.
+        // 다만 이 답변은 수집된 글에 근거하지 않으므로 grounded=false 로 구분해 내려보낸다.
         if (hits.isEmpty()) {
-            log.info("No chunk passed threshold {} for query: {}", SIMILARITY_THRESHOLD, query);
-            return new AskResponse(
-                    "질문과 관련된 글을 찾지 못했습니다. 다른 표현으로 물어보시거나, "
-                            + "아직 수집되지 않은 주제일 수 있습니다.",
-                    List.of());
+            log.info("No chunk passed threshold {} — falling back to chat: {}",
+                    SIMILARITY_THRESHOLD, query);
+            return generate(CHAT_PROMPT, query, List.of(), false);
         }
 
         List<Source> sources = groupByArticle(hits);
+        AskResponse answer = generate(buildSystemPrompt(sources), query, sources, true);
+
+        // 임계값은 넘겼지만 실제로는 질문과 무관했던 경우.
+        // 모델이 하나도 인용하지 않았다는 것이 곧 "쓸 만한 문서가 없었다"는 신호다.
+        // 임계값을 올려서 막으려 하면 조금 더 높은 점수의 무관한 청크에 또 뚫린다.
+        // grounded()가 false면 LLM 호출 자체가 실패한 것이므로 재시도하지 않는다.
+        if (answer.grounded() && answer.sources().isEmpty()) {
+            log.info("Retrieved chunks were not usable — falling back to chat: {}", query);
+            return generate(CHAT_PROMPT, query, List.of(), false);
+        }
+        return answer;
+    }
+
+    private AskResponse generate(String systemPrompt, String query,
+                                 List<Source> sources, boolean grounded) {
         String answer;
         try {
             answer = chatClient.prompt()
-                    .system(buildSystemPrompt(sources))
+                    .system(systemPrompt)
                     .user(query)
                     .call()
                     .content();
@@ -68,10 +92,13 @@ public class AskService {
             return new AskResponse(
                     "AI 응답 생성 실패: " + e.getMessage()
                             + "\n\n(SPRING_AI_OPENAI_API_KEY 환경변수가 유효한지 확인해주세요.)",
-                    List.of());
+                    List.of(), false);
         }
 
-        return new AskResponse(answer, extractCitedSources(answer, sources));
+        return new AskResponse(
+                answer,
+                grounded ? extractCitedSources(answer, sources) : List.of(),
+                grounded);
     }
 
     /**
